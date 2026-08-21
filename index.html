@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <!-- ★変更: スマホでのズームを禁止し、アプリサイズに固定 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    
+    <!-- ★追加: スマホのホーム画面に追加した際、URLバーを消して全画面（Standalone）にする設定 -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="theme-color" content="#121212">
+    <link rel="apple-touch-icon" href="https://via.placeholder.com/192/00ff88/000000?text=Trade"> <!-- 仮のアイコン画像 -->
+
+    <title>デイトレード・サバイバル：キャリアモード</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        /* ★変更: 文字の選択やハイライトを禁止し、アプリらしい挙動にする */
+        body { 
+            font-family: 'Helvetica Neue', Arial, sans-serif; 
+            background-color: #121212; 
+            color: #e0e0e0; 
+            margin: 0; 
+            padding: 20px; 
+            -webkit-touch-callout: none; /* iOSの長押しメニューを禁止 */
+            -webkit-user-select: none;   /* テキスト選択を禁止 */
+            user-select: none;
+            touch-action: manipulation;  /* ダブルタップズームを禁止 */
+        }
+        
+        /* 入力フォームだけは選択・入力を許可する */
+        input {
+            -webkit-user-select: auto;
+            user-select: auto;
+        }
+
+        .container { max-width: 850px; margin: 0 auto; background-color: #1e1e1e; padding: 20px; border-radius: 10px; box-shadow: 0 4px 15px rgba(0,0,0,0.8); position: relative; }
+        h1, h2 { color: #ffffff; border-bottom: 1px solid #333; padding-bottom: 10px; margin-top: 0; }
+        .status-bar { display: flex; justify-content: space-between; align-items: center; background-color: #2a2a2a; padding: 15px; border-radius: 8px; font-size: 1.1em; font-weight: bold; margin-bottom: 15px; border-left: 5px solid #00ff88; }
+        .save-btn-top { background-color: #444; color: #fff; font-size: 0.8em; padding: 8px 15px; border: none; border-radius: 5px; cursor: pointer; transition: 0.2s; }
+        .save-btn-top:hover { background-color: #666; }
+        
+        /* 経済指標カレンダー */
+        .event-calendar { background-color: #331a00; border: 1px solid #ff9900; color: #ffcc00; padding: 10px 15px; border-radius: 5px; margin-bottom: 20px; font-size: 0.95em; }
+        .event-item { margin: 5px 0; padding-left: 10px; border-left: 3px solid #ff9900; }
+        
+        /* アニメーション関連 */
+        @keyframes flash { from { opacity: 1; } to { opacity: 0.5; } }
+        #time-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.85); z-index: 9999;
+            display: none; justify-content: center; align-items: center; flex-direction: column;
+            color: #00ff88; font-size: 2em; font-weight: bold; letter-spacing: 2px;
+        }
+        .spinner {
+            width: 60px; height: 60px; border: 6px solid #333; border-top: 6px solid #00ff88;
+            border-radius: 50%; animation: spin 0.8s linear infinite; margin-bottom: 20px;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes fadeOut { from { opacity: 1; } to { opacity: 0; } }
+
+        /* 確認モーダル（引退用） */
+        #retire-confirm-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.85); z-index: 10000;
+            display: none; justify-content: center; align-items: center;
+        }
+        .confirm-box {
+            background: #222; padding: 30px; border-radius: 10px; border: 2px solid #ff4444; 
+            text-align: center; max-width: 400px; width: 90%; box-shadow: 0 4px 20px rgba(255,0,0,0.3);
+        }
+
+        .chart-container { background-color: #2a2a2a; padding: 15px; border-radius: 8px; margin-bottom: 20px; position: relative; height: 250px; }
+        .market-summary { background-color: #001f3f; color: #66b3ff; padding: 10px; border-radius: 5px; margin-bottom: 20px; line-height: 1.4; border-left: 4px solid #0088ff; }
+        
+        .asset-list { display: grid; grid-template-columns: 1fr; gap: 10px; margin-bottom: 20px; }
+        .asset-card { background-color: #2a2a2a; border: 1px solid #444; padding: 15px; border-radius: 8px; display: flex; align-items: flex-start; cursor: pointer; transition: 0.2s; }
+        .asset-card:hover { border-color: #0088ff; background-color: #333; }
+        .asset-card input[type="radio"] { margin-right: 15px; margin-top: 5px; transform: scale(1.5); cursor: pointer; }
+        .asset-info { flex-grow: 1; }
+        .asset-title { font-size: 1.1em; font-weight: bold; color: #0088ff; margin-bottom: 5px; }
+        .asset-price { font-size: 0.9em; color: #aaa; margin-bottom: 10px; }
+        .asset-news { background-color: #1a1a1a; padding: 8px; border-radius: 5px; font-size: 0.9em; border-left: 3px solid #ff007f; }
+        
+        .trade-panel { background-color: #1a1a1a; padding: 20px; border-radius: 8px; margin-bottom: 20px; border: 1px solid #333; }
+        .input-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; }
+        
+        .trade-dir-group { display: flex; gap: 10px; margin-bottom: 15px; }
+        .trade-dir-label { flex: 1; text-align: center; padding: 10px; background-color: #2a2a2a; border: 2px solid #444; border-radius: 5px; cursor: pointer; font-weight: bold; transition: 0.2s; }
+        .trade-dir-label input { display: none; }
+        .trade-dir-label.long:hover { border-color: #00ff88; }
+        .trade-dir-label.short:hover { border-color: #ff4444; }
+        input[name="trade-dir"]:checked + span.long-text { color: #00ff88; }
+        input[name="trade-dir"]:checked + span.short-text { color: #ff4444; }
+        .trade-dir-label:has(input[value="long"]:checked) { border-color: #00ff88; background-color: rgba(0, 255, 136, 0.1); }
+        .trade-dir-label:has(input[value="short"]:checked) { border-color: #ff4444; background-color: rgba(255, 68, 68, 0.1); }
+
+        input[type="number"] { width: 100%; padding: 10px; border-radius: 5px; border: 1px solid #555; background-color: #222; color: #fff; font-size: 1.1em; box-sizing: border-box; font-family: monospace; }
+        .auto-close-inputs { display: flex; gap: 10px; }
+        .auto-close-inputs input { flex: 1; }
+        
+        button.action-btn { font-size: 1.1em; font-weight: bold; padding: 15px; width: 100%; border: none; border-radius: 5px; cursor: pointer; transition: 0.3s; margin-bottom: 10px; -webkit-tap-highlight-color: transparent; }
+        button.action-btn:hover { filter: brightness(1.2); }
+        button.action-btn:disabled { background-color: #444 !important; color: #888 !important; cursor: not-allowed; }
+        
+        .result-log { background-color: #2a2a2a; padding: 15px; border-radius: 8px; margin-bottom: 20px; display: none; line-height: 1.6; font-size: 0.95em; }
+        .up { color: #00ff88; font-weight: bold; }
+        .down { color: #ff4444; font-weight: bold; }
+        .badge-long { background-color: #00ff88; color: #000; padding: 2px 6px; border-radius: 3px; font-size: 0.8em; font-weight: bold; margin-right: 5px; }
+        .badge-short { background-color: #ff4444; color: #fff; padding: 2px 6px; border-radius: 3px; font-size: 0.8em; font-weight: bold; margin-right: 5px; }
+        
+        /* ショップUI */
+        .shop-category { color: #aaa; border-bottom: 1px solid #444; padding-bottom: 5px; margin-top: 30px; margin-bottom: 15px; }
+        .shop-item { background-color: #222; border: 1px solid #444; padding: 15px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+        .shop-info h3 { margin: 0 0 5px 0; color: #ffcc00; font-size: 1.1em; }
+        .shop-info p { margin: 0; font-size: 0.9em; color: #bbb; }
+        .shop-btn { background-color: #ff9900; color: #000; border: none; padding: 10px 15px; font-weight: bold; border-radius: 5px; cursor: pointer; }
+        .shop-btn:hover { background-color: #e68a00; }
+        .shop-btn:disabled { background-color: #555; color: #888; cursor: not-allowed; }
+
+        #setup-screen, #game-screen, #shop-screen, #end-screen { display: none; }
+        .active-screen { display: block !important; }
+    </style>
+</head>
+<body onload="checkSaveData()">
+
+<div id="time-overlay">
+    <div class="spinner"></div>
+    <div id="time-overlay-text">市場変動をシミュレート中...</div>
+</div>
+
+<!-- カスタム引退確認モーダル -->
+<div id="retire-confirm-overlay">
+    <div class="confirm-box">
+        <h2 style="color:#ff4444; margin-top:0;">本当に引退しますか？</h2>
+        <p style="color:#e0e0e0; line-height:1.5;">ここでトレードを終了し、最終結果を見ます。<br>（現在の進行状況はリセットされます）</p>
+        <div style="display:flex; gap:10px; margin-top:20px;">
+            <button class="action-btn" style="background-color:#555; color:#fff; flex:1;" onclick="cancelRetire()">キャンセル</button>
+            <button class="action-btn" style="background-color:#ff4444; color:#fff; flex:1;" onclick="executeRetire()">引退する</button>
+        </div>
+    </div>
+</div>
+
+<div class="container">
+    <div id="setup-screen" class="active-screen">
+        <h1>デイトレード・サバイバル</h1>
+        <p style="color: #bbb; font-size: 0.9em;">日々を生き抜き、稼いだ資金で情報屋から明日の情報を買い取れ。<br>※保有ポジションは翌日への持ち越しが可能です。</p>
+        
+        <div class="input-group radio-group">
+            <label style="font-weight: bold; display: block; margin-bottom: 10px;">プレイする通貨を選んでください:</label>
+            <label><input type="radio" name="currency" value="円" checked> 円 (入力単位: 万円)</label>
+            <label><input type="radio" name="currency" value="ドル"> ドル (入力単位: 100ドル)</label>
+        </div>
+        <div class="input-group">
+            <label for="start-funds">初期資金を入力（例：1）:</label>
+            <input type="number" id="start-funds" value="1" min="0.1" step="0.1">
+        </div>
+        
+        <button class="action-btn" style="background-color: #00ff88; color: #000;" onclick="startGame()">キャリアモードを開始する</button>
+        <button id="load-btn-container" class="action-btn" style="background-color: #ff9900; color: #000; display: none;" onclick="loadGame()">💾 続きから再開する</button>
+    </div>
+
+    <div id="game-screen">
+        <div class="status-bar">
+            <div>
+                <span style="color: #ffcc00;">📅 Day <span id="day-display">1</span></span> | 
+                <span id="time-display">🕒 9:00</span><br>
+                <span id="funds-display">💰 評価額: 100,000,000 円</span>
+            </div>
+            <div style="text-align: right;">
+                <span id="save-msg" style="color:#00ff88; font-size:0.8em; display:none;">保存済</span>
+                <button class="save-btn-top" onclick="saveGame()">💾 中断セーブ</button>
+            </div>
+        </div>
+
+        <div id="event-calendar" class="event-calendar"></div>
+        <div id="broker-tips-container"></div>
+
+        <div class="chart-container">
+            <canvas id="equityChart"></canvas>
+        </div>
+
+        <div id="result-log" class="result-log"></div>
+        <div class="market-summary" id="market-summary"></div>
+        <div class="asset-list" id="asset-list"></div>
+        <div class="trade-panel" id="trade-panel"></div>
+    </div>
+
+    <div id="shop-screen">
+        <h1 style="color: #00ff88;">🏁 Day <span id="shop-day"></span> 終了</h1>
+        <div id="daily-result" style="font-size: 1.2em; line-height: 1.8; margin-bottom: 20px;"></div>
+        
+        <p style="color: #aaa; font-size: 0.9em;">現在の現金を消費して、翌日からの取引を有利に進められます。（保有ポジションは翌日に持ち越されます）</p>
+        
+        <div id="shop-items-container"></div>
+
+        <hr style="border-color: #333; margin: 30px 0 20px 0;">
+        
+        <div style="display: flex; gap: 10px; margin-bottom: 10px;">
+            <button class="action-btn" style="background-color: #00ff88; color: #000; flex: 2;" onclick="startNextDay()">⏩ 次の日へ進む (Day <span id="next-day-btn"></span>)</button>
+            <button class="action-btn" style="background-color: #333; color: #fff; flex: 1;" onclick="saveAndGoHome()">🏠 セーブしてタイトルへ</button>
+        </div>
+        <button class="action-btn" style="background-color: #ff4444; color: #fff;" onclick="askRetire()">🏁 ここでトレードを引退する (最終結果を見る)</button>
+    </div>
+
+    <div id="end-screen">
+        <h1 id="end-title" style="color: #ff4444;">💀 破産 (ゲームオーバー)</h1>
+        <div id="final-results" style="font-size: 1.2em; line-height: 1.8;"></div>
+        <button class="action-btn" style="background-color: #00ff88; color: #000; margin-top: 20px;" onclick="clearSaveAndReload()">タイトルに戻る</button>
+    </div>
+</div>
+
+<script>
+    const dbAssets = [
+        { name: "【株式】メガバンクG", type: "Stock", tag: "Financial", price: 1000 },
+        { name: "【株式】新興IT・サイバーX", type: "Stock", tag: "Tech", price: 1500 },
+        { name: "【株式】トウキョウ自動車", type: "Stock", tag: "Export", price: 2000 },
+        { name: "【株式】グローバル航空", type: "Stock", tag: "Airline", price: 2500 },
+        { name: "【為替】USD/JPY (ドル円)", type: "Forex", tag: "JPY", price: 150.00 },
+        { name: "【為替】EUR/JPY (ユーロ円)", type: "Forex", tag: "JPY", price: 160.00 },
+        { name: "【仮想通貨】Bitcoin", type: "Crypto", tag: "Crypto", price: 10000000 },
+        { name: "【仮想通貨】MemeCoin", type: "Crypto", tag: "Crypto", price: 100 },
+        { name: "【商品】原油先物(WTI)", type: "Commodity", tag: "Oil", price: 80 },
+        { name: "【商品】金(Gold)", type: "Commodity", tag: "SafeHaven", price: 10000 }
+    ];
+
+    const macroEvents = [
+        { time: 10, name: "日銀政策金利 発表", targetTag: "JPY", isRandomDir: true, desc: "円のボラティリティが爆発します。" },
+        { time: 11, name: "中国GDP 発表", targetTag: "Oil", isRandomDir: true, desc: "原油や資源関連が乱高下します。" },
+        { time: 13, name: "OPEC臨時総会", targetTag: "Oil", isRandomDir: true, desc: "原油価格が大きく動きます。" },
+        { time: 14, name: "米国雇用統計(先行発表)", targetTag: "JPY", isRandomDir: true, desc: "ドル円が激しく動きます。" },
+        { time: 12, name: "大手取引所ハッキング疑惑", targetTag: "Crypto", isRandomDir: false, forceDir: -1, desc: "仮想通貨市場に激震が走ります。" }
+    ];
+
+    let currentDay = 1;
+    let funds = 100000000; 
+    let startFunds = 100000000;
+    let dayStartFunds = 100000000;
+    let currentTime = 9;
+    let currentMarket = [];
+    let dailyEvents = [];
+    let currentMacroImpact = null; 
+    
+    let currencyUnit = "円"; 
+    let inputUnitLabel = "万円"; 
+    let multiplier = 10000; 
+    let openPositions = []; 
+
+    let upgrades = { maxLeverageLevel: 0, feeLevel: 0 };
+    let brokerTips = { winner: false, trap: false, macro: false };
+    let activeTips = []; 
+
+    function getMaxLeverage() { return upgrades.maxLeverageLevel === 2 ? 100 : (upgrades.maxLeverageLevel === 1 ? 50 : 20); }
+    function getFeeRate() { return upgrades.feeLevel === 2 ? 0 : (upgrades.feeLevel === 1 ? 0.001 : 0.002); }
+
+    let equityHistory = [];
+    let timeLabels = [];
+    let equityChartInstance = null;
+    const SAVE_KEY = "dayTradeGameSave_v14_app"; 
+
+    function formatMoney(value) { return Math.trunc(value).toLocaleString('ja-JP'); }
+    function getTotalEquity() { return funds + openPositions.reduce((sum, p) => sum + p.unrealizedPnl, 0); }
+    function getUsedMargin() { return openPositions.reduce((sum, p) => sum + p.investAmt, 0); }
+    function getAvailableFunds() { return getTotalEquity() - getUsedMargin(); }
+
+    function initChart() {
+        const ctx = document.getElementById('equityChart').getContext('2d');
+        if (equityChartInstance) equityChartInstance.destroy();
+        let isProfit = equityHistory[equityHistory.length - 1] >= dayStartFunds;
+        let lineColor = isProfit ? '#00ff88' : '#ff4444';
+        
+        equityChartInstance = new Chart(ctx, {
+            type: 'line',
+            data: { labels: timeLabels, datasets: [{ label: `資産推移 (${inputUnitLabel})`, data: equityHistory.map(v => v / multiplier), borderColor: lineColor, backgroundColor: lineColor + '33', borderWidth: 3, pointBackgroundColor: '#ffffff', pointRadius: 4, fill: true, tension: 0.2 }] },
+            options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#e0e0e0' } } }, scales: { x: { ticks: { color: '#aaa' }, grid: { color: '#444' } }, y: { ticks: { color: '#aaa' }, grid: { color: '#444' } } } }
+        });
+    }
+
+    function updateChart() {
+        if (!equityChartInstance) return;
+        let isProfit = equityHistory[equityHistory.length - 1] >= dayStartFunds;
+        let lineColor = isProfit ? '#00ff88' : '#ff4444';
+        equityChartInstance.data.labels = timeLabels;
+        equityChartInstance.data.datasets[0].data = equityHistory.map(v => v / multiplier);
+        equityChartInstance.data.datasets[0].borderColor = lineColor;
+        equityChartInstance.data.datasets[0].backgroundColor = lineColor + '33';
+        equityChartInstance.update();
+    }
+
+    function checkSaveData() {
+        if (localStorage.getItem(SAVE_KEY)) document.getElementById('load-btn-container').style.display = "inline-block";
+    }
+
+    function saveGame() {
+        const saveData = {
+            currentDay, funds, startFunds, dayStartFunds, currentTime, currencyUnit, inputUnitLabel, multiplier,
+            upgrades, brokerTips, activeTips, currentMarket, dailyEvents, openPositions, equityHistory, timeLabels,
+            logHTML: document.getElementById('result-log').innerHTML,
+            logDisplay: document.getElementById('result-log').style.display
+        };
+        localStorage.setItem(SAVE_KEY, JSON.stringify(saveData));
+        const msg = document.getElementById('save-msg'); msg.style.display = "inline"; setTimeout(() => msg.style.display = "none", 2000);
+    }
+
+    function loadGame() {
+        const data = JSON.parse(localStorage.getItem(SAVE_KEY));
+        if (data) {
+            currentDay = data.currentDay || 1; funds = data.funds; startFunds = data.startFunds; dayStartFunds = data.dayStartFunds || funds;
+            currentTime = data.currentTime; currencyUnit = data.currencyUnit; inputUnitLabel = data.inputUnitLabel; multiplier = data.multiplier;
+            upgrades = data.upgrades || { maxLeverageLevel: 0, feeLevel: 0 };
+            brokerTips = data.brokerTips || { winner: false, trap: false, macro: false };
+            activeTips = data.activeTips || [];
+            currentMarket = data.currentMarket; dailyEvents = data.dailyEvents || []; openPositions = data.openPositions || [];
+            equityHistory = data.equityHistory || [dayStartFunds]; timeLabels = data.timeLabels || ['9:00'];
+
+            document.getElementById('setup-screen').classList.remove('active-screen');
+            if (data.logHTML) { document.getElementById('result-log').innerHTML = data.logHTML; document.getElementById('result-log').style.display = data.logDisplay || "none"; }
+            
+            if (currentTime >= 15) {
+                showShopScreen();
+            } else {
+                document.getElementById('game-screen').classList.add('active-screen');
+                renderTips(); renderCalendar(); renderMarket(); renderTradePanel(); updateUI();
+                setTimeout(initChart, 100);
+            }
+        }
+    }
+
+    function clearSaveAndReload() { localStorage.removeItem(SAVE_KEY); location.reload(); }
+
+    function startGame() {
+        localStorage.removeItem(SAVE_KEY);
+        let selectedCurrency = document.querySelector('input[name="currency"]:checked').value;
+        if (selectedCurrency === "円") { currencyUnit = "円"; inputUnitLabel = "万円"; multiplier = 10000; } 
+        else { currencyUnit = "ドル"; inputUnitLabel = "100ドル"; multiplier = 100; }
+
+        startFunds = (parseFloat(document.getElementById('start-funds').value) || 1) * multiplier;
+        funds = startFunds;
+        startNewDay(true);
+    }
+
+    function startNewDay(isFirstDay = false) {
+        if(!isFirstDay) {
+            currentDay++;
+        } else {
+            openPositions = []; 
+        }
+        
+        dayStartFunds = getTotalEquity(); 
+        currentTime = 9; 
+        equityHistory = [dayStartFunds]; timeLabels = ['9:00'];
+        currentMacroImpact = null; document.getElementById('result-log').style.display = "none";
+        
+        let shuffledEvents = [...macroEvents].sort(() => 0.5 - Math.random());
+        dailyEvents = shuffledEvents.slice(0, Math.floor(Math.random() * 2) + 1).sort((a,b)=>a.time - b.time);
+        
+        dailyEvents.forEach(e => {
+            e.actualDir = e.isRandomDir ? (Math.random() > 0.5 ? 1 : -1) : e.forceDir;
+        });
+
+        generateMarket();
+
+        activeTips = [];
+        if (brokerTips.winner) {
+            let a = currentMarket.find(x => x.role === 'Winner');
+            if (a) activeTips.push(`📈 【裏情報】『${a.name}』に大口の仕込みが入っています。絶対買いです。`);
+        }
+        if (brokerTips.trap) {
+            let a = currentMarket.find(x => x.role === 'Trap');
+            if (a) activeTips.push(`📉 【裏情報】『${a.name}』の好材料はガセです。暴落に注意してください。`);
+        }
+        if (brokerTips.macro && dailyEvents.length > 0) {
+            let e = dailyEvents[0];
+            let dText = e.actualDir > 0 ? (e.targetTag === 'JPY' ? '円安' : '急騰') : (e.targetTag === 'JPY' ? '円高' : '急落');
+            activeTips.push(`🚨 【裏情報】${e.time}:00の指標は「${dText}」に振れる見込みです。`);
+        }
+        brokerTips = { winner: false, trap: false, macro: false }; 
+
+        document.getElementById('setup-screen').classList.remove('active-screen');
+        document.getElementById('shop-screen').classList.remove('active-screen');
+        document.getElementById('game-screen').classList.add('active-screen');
+        
+        renderTips(); renderCalendar(); renderMarket(); updateUI(); renderTradePanel(); 
+        setTimeout(initChart, 100);
+    }
+
+    function renderTips() {
+        let container = document.getElementById('broker-tips-container');
+        if(activeTips.length > 0) {
+            let tipsHtml = activeTips.map(t => `<div style="margin-bottom:5px;">${t}</div>`).join('');
+            container.innerHTML = `<div style="background:#33001a; padding:10px; border-left:4px solid #ff007f; margin-bottom:20px; color:#ff99bb; font-weight:bold;">${tipsHtml}</div>`;
+        } else {
+            container.innerHTML = '';
+        }
+    }
+
+    function renderCalendar() {
+        const cal = document.getElementById('event-calendar');
+        let html = `<strong>📋 本日の重要イベントカレンダー</strong><br>`;
+        if(dailyEvents.length === 0) html += `<span style="color:#aaa;">本日は特に重要な指標発表はありません。</span>`;
+        dailyEvents.forEach(e => {
+            let isPast = currentTime > e.time;
+            let isNow = currentTime === e.time;
+            let style = isPast ? 'color:#888; text-decoration:line-through;' : (isNow ? 'color:#ff4444; font-weight:bold; animation: flash 1s infinite alternate;' : 'color:#ffcc00;');
+            html += `<div class="event-item" style="${style}">${e.time}:00 - ${e.name} <span style="font-size:0.8em; color:#ccc;">(${e.desc})</span></div>`;
+        });
+        cal.innerHTML = html;
+    }
+
+    function generateMarket() {
+        let heldNames = openPositions.map(p => p.name);
+        let heldAssets = dbAssets.filter(a => heldNames.includes(a.name));
+        let remainingAssets = dbAssets.filter(a => !heldNames.includes(a.name));
+        
+        let needed = Math.max(8 - heldAssets.length, 0);
+        let selected = [...heldAssets, ...remainingAssets.sort(() => 0.5 - Math.random()).slice(0, needed)];
+        
+        let rolesPool = ["Winner", "Winner", "Trap", "Correlated_A", "Correlated_B", "Loser", "Random", "Random"];
+        while(rolesPool.length < selected.length) rolesPool.push("Random");
+        rolesPool = rolesPool.sort(() => 0.5 - Math.random()).slice(0, selected.length);
+        
+        currentMarket = selected.map((asset, index) => {
+            let role = rolesPool[index];
+            let isFake = Math.random() < 0.3; 
+            let news = "";
+            if (role === "Winner") news = !isFake ? "【機関レポート】強力な買いシグナル点灯。" : "【怪しい噂】絶対上がるとSNSで拡散中。";
+            else if (role === "Trap") news = !isFake ? "【好決算】最高益更新（※内部者は売り抜けの噂）" : "【フェイク】大型買収の噂！";
+            else if (role === "Loser") news = "【悪材料】コンプライアンス違反の疑惑報道。";
+            else news = "【市況】方向感に乏しい展開。";
+            return { ...asset, id: index, role: role, news: news };
+        });
+        currentMarketSummary = `【市場総括】現在は様子見ムードです。カレンダーのイベント時間に注意してください。`;
+    }
+
+    function renderMarket() {
+        const listDiv = document.getElementById('asset-list');
+        listDiv.innerHTML = ''; 
+        currentMarket.forEach((a, i) => {
+            let displayPrice = a.type === "Forex" ? a.price.toFixed(2) : a.price.toLocaleString();
+            listDiv.innerHTML += `
+                <label class="asset-card">
+                    <input type="radio" name="asset-select" value="${i}">
+                    <div class="asset-info">
+                        <div class="asset-title">${a.name}</div>
+                        <div class="asset-price">現在値: ${displayPrice}</div>
+                        <div class="asset-news">💬 ${a.news}</div>
+                    </div>
+                </label>
+            `;
+        });
+    }
+
+    function renderTradePanel() {
+        const panel = document.getElementById('trade-panel');
+        let posHtml = `<h2 style="border-bottom-color: #555;">【保有中のポートフォリオ】</h2>`;
+        if (openPositions.length === 0) posHtml += `<p style="color:#aaa; margin-bottom: 20px;">現在保有している銘柄はありません。</p>`;
+        else {
+            openPositions.forEach((pos, index) => {
+                let pnlClass = pos.unrealizedPnl >= 0 ? 'up' : 'down';
+                let sign = pos.unrealizedPnl >= 0 ? '+' : '';
+                let dirBadge = pos.direction === 'long' ? '<span class="badge-long">買</span>' : '<span class="badge-short">売</span>';
+                
+                posHtml += `
+                    <div style="background-color: #1a1a1a; padding: 12px; margin-bottom: 12px; border-radius: 5px; border-left: 4px solid ${pos.direction === 'long' ? '#0088ff' : '#ff4444'};">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                            <div>
+                                <strong style="font-size:1.1em; color:#fff;">${dirBadge} ${pos.name}</strong><br>
+                                <span style="font-size:0.85em; color:#bbb;">投資額: ${formatMoney(pos.investAmt)}${currencyUnit} (レバ${pos.leverage}倍)</span><br>
+                                <span style="font-size:1.1em;">含み損益: <strong class="${pnlClass}">${sign}${formatMoney(pos.unrealizedPnl)} ${currencyUnit}</strong></span>
+                            </div>
+                            <button class="action-btn" style="width: auto; padding: 10px 20px; margin: 0; background-color: #555; color: white;" onclick="closePosition(${index})">手動決済</button>
+                        </div>
+                    </div>
+                `;
+            });
+            posHtml += `<div style="margin-bottom: 20px;"></div>`;
+        }
+
+        let available = getAvailableFunds();
+        let maxInput = (available / multiplier).toFixed(2);
+        let defaultVal = Math.min(1, Math.max(0, parseFloat(maxInput)));
+        let feeRateStr = (getFeeRate() * 100).toFixed(1) + "%";
+        let maxLev = getMaxLeverage();
+
+        let orderHtml = `
+            <h2 style="border-bottom-color: #555;">【新規注文】 <span style="font-size:0.7em; font-weight:normal; color:#aaa;">取引手数料: 投資額の${feeRateStr}</span></h2>
+            <div class="trade-dir-group">
+                <label class="trade-dir-label long"><input type="radio" name="trade-dir" value="long" checked><span class="long-text">📈 買い（ロング）</span></label>
+                <label class="trade-dir-label short"><input type="radio" name="trade-dir" value="short"><span class="short-text">📉 空売り（ショート）</span></label>
+            </div>
+            <div class="input-group">
+                <label>銘柄を選んで投資額（${inputUnitLabel}）を入力</label>
+                <input type="number" id="invest-amount" value="${defaultVal}" max="${maxInput}" min="0.01" step="0.1">
+            </div>
+            <div class="input-group">
+                <label>レバレッジ（1〜${maxLev}倍）</label>
+                <input type="number" id="leverage" value="1" min="1" max="${maxLev}" step="1">
+            </div>
+            <div class="input-group">
+                <label>自動決済 (任意) ※入力単位: ${inputUnitLabel}</label>
+                <div class="auto-close-inputs">
+                    <input type="number" id="tp-amount" placeholder="利確目標 (例: 0.5)" min="0" step="0.1">
+                    <input type="number" id="sl-amount" placeholder="損切ライン (例: 0.2)" min="0" step="0.1">
+                </div>
+            </div>
+            <button class="action-btn" style="background-color: #0088ff; color: white;" onclick="placeOrder()">🛒 注文する (時間は進みません)</button>
+        `;
+
+        let timeHtml = `
+            <hr style="border-color: #444; margin: 30px 0 20px 0;">
+            <button class="action-btn" style="background-color: #00ff88; color: #000; padding: 20px; font-size: 1.3em;" onclick="triggerProceedTime()">⏩ 時計を進める (次の1時間へ)</button>
+        `;
+
+        panel.innerHTML = posHtml + orderHtml + timeHtml;
+    }
+
+    function placeOrder() {
+        let selectedAssetRadio = document.querySelector('input[name="asset-select"]:checked');
+        if (!selectedAssetRadio) { alert("上のリストから銘柄を選択してください。"); return; }
+        
+        let asset = currentMarket[parseInt(selectedAssetRadio.value)];
+        let investAmt = parseFloat(document.getElementById('invest-amount').value) * multiplier;
+        let leverage = parseFloat(document.getElementById('leverage').value);
+        let direction = document.querySelector('input[name="trade-dir"]:checked').value;
+        let tpInput = parseFloat(document.getElementById('tp-amount').value);
+        let slInput = parseFloat(document.getElementById('sl-amount').value);
+        let available = getAvailableFunds();
+        let fee = investAmt * getFeeRate();
+        let totalCost = investAmt + fee;
+
+        if (isNaN(investAmt) || totalCost > available + 0.1 || investAmt <= 0) { 
+            alert(`資金不足、または入力が不正です。(必要額: ${formatMoney(totalCost)}${currencyUnit} / 余力: ${formatMoney(available)}${currencyUnit})`); return;
+        }
+        let maxLev = getMaxLeverage();
+        if (leverage < 1 || leverage > maxLev) leverage = Math.max(1, Math.min(maxLev, leverage));
+
+        funds -= fee;
+        let tp = !isNaN(tpInput) && tpInput > 0 ? tpInput * multiplier : null;
+        let sl = !isNaN(slInput) && slInput > 0 ? slInput * multiplier : null;
+
+        openPositions.push({
+            name: asset.name, type: asset.type, tag: asset.tag, investAmt: investAmt, leverage: leverage,
+            positionSize: investAmt * leverage, unrealizedPnl: 0, direction: direction, tp: tp, sl: sl
+        });
+
+        document.getElementById('result-log').innerHTML = `【注文完了】 ${asset.name} を ${formatMoney(investAmt)}${currencyUnit} (レバ${leverage}倍) で ${direction==='long'?'買い':'空売り'} しました。<br><span style="color:#aaa; font-size:0.9em;">※手数料 ${formatMoney(fee)}${currencyUnit} を支払いました。</span>`;
+        document.getElementById('result-log').style.display = "block";
+
+        selectedAssetRadio.checked = false; 
+        updateUI(); renderTradePanel();
+    }
+
+    function triggerProceedTime() {
+        const overlay = document.getElementById('time-overlay');
+        const text = document.getElementById('time-overlay-text');
+        overlay.style.display = 'flex';
+        overlay.style.animation = 'fadeIn 0.2s ease-out forwards';
+        
+        let targetTime = currentTime + 1;
+        text.innerText = `市場変動をシミュレート中... (${currentTime}:00 ➔ ${targetTime}:00)`;
+
+        setTimeout(() => {
+            overlay.style.animation = 'fadeOut 0.3s ease-out forwards';
+            executeProceedTime();
+            setTimeout(() => { overlay.style.display = 'none'; }, 300);
+        }, 1000);
+    }
+
+    function calculateChangeWithMacro(asset, macro) {
+        let isWin = Math.random() < 0.65; 
+        let dir = Math.random() > 0.5 ? 1 : -1;
+        if (asset.role === "Winner") dir = isWin ? 1 : -1;
+        else if (asset.role === "Trap" || asset.role === "Loser") dir = isWin ? -1 : 1;
+
+        let vol = 0;
+        switch(asset.type) {
+            case "Forex": vol = Math.random() * 0.004 + 0.001; break;
+            case "Crypto": vol = Math.random() * 0.045 + 0.005; break;
+            case "Commodity": vol = Math.random() * 0.015 + 0.003; break;
+            case "Stock": default: vol = Math.random() * 0.035 + 0.005; break;
+        }
+
+        if (macro && macro.type) {
+            if (macro.type === "JPY" && asset.tag === "JPY") { dir = macro.dir; vol *= macro.volMultiplier; }
+            else if (macro.type === "JPY" && asset.tag === "Export") { dir = macro.dir; vol *= (macro.volMultiplier * 0.6); }
+            else if (macro.type === "Oil" && asset.tag === "Oil") { dir = macro.dir; vol *= macro.volMultiplier; }
+            else if (macro.type === "Oil" && asset.tag === "Airline") { dir = -macro.dir; vol *= (macro.volMultiplier * 0.7); }
+            else if (macro.type === "Crypto" && asset.tag === "Crypto") { dir = macro.dir; vol *= macro.volMultiplier; }
+        }
+        return dir * vol;
+    }
+
+    window.closePosition = function(index, isAuto = false, autoReason = "") {
+        let pos = openPositions[index];
+        funds += pos.unrealizedPnl; 
+        let pnlClass = pos.unrealizedPnl >= 0 ? "up" : "down";
+        let prefix = isAuto ? `【自動決済 (${autoReason})】` : `【手動決済】`;
+        let msg = `${prefix} ${pos.name} を決済し、<span class="${pnlClass}">${pos.unrealizedPnl >= 0 ? '+' : ''}${formatMoney(pos.unrealizedPnl)} ${currencyUnit}</span> の損益を確定。<br>`;
+        
+        if(!isAuto) {
+            document.getElementById('result-log').innerHTML = msg;
+            document.getElementById('result-log').style.display = "block";
+            openPositions.splice(index, 1); 
+            updateUI(); renderTradePanel();
+        }
+        return msg;
+    }
+
+    function executeProceedTime() {
+        const logDiv = document.getElementById('result-log');
+        let nextHourEvent = dailyEvents.find(e => e.time === currentTime + 1);
+        currentMacroImpact = null;
+        let eventAnnounce = "";
+
+        if (nextHourEvent) {
+            let eDir = nextHourEvent.actualDir;
+            currentMacroImpact = { type: nextHourEvent.targetTag, dir: eDir, volMultiplier: 8 }; 
+            let dirText = eDir > 0 ? "急騰" : "急落";
+            if (nextHourEvent.targetTag === 'JPY') dirText = eDir > 0 ? "円安進行" : "円高進行";
+            eventAnnounce = `<div style="background-color: #ff3333; color:white; padding:10px; border-radius:5px; margin-bottom:15px; font-weight:bold; animation: flash 1s infinite alternate;">🚨 【速報】${nextHourEvent.name} により、関連市場が ${dirText} しています！！</div>`;
+        }
+
+        let logMsg = eventAnnounce + `<strong style="font-size:1.1em; color:#00ff88;">【${currentTime}:00 → ${currentTime+1}:00 の市場変動】</strong><br><br>`;
+        let autoCloseMsg = "";
+        
+        if (openPositions.length === 0) logMsg += `ポジションなし。`;
+        else {
+            for (let i = openPositions.length - 1; i >= 0; i--) {
+                let pos = openPositions[i];
+                let marketAsset = currentMarket.find(a => a.name === pos.name) || { role: "Random", type: pos.type, tag: pos.tag };
+                
+                let changePct = calculateChangeWithMacro(marketAsset, currentMacroImpact);
+                if (pos.direction === 'short') changePct = -changePct; 
+
+                let pnlForThisHour = pos.positionSize * changePct;
+                pos.unrealizedPnl += pnlForThisHour;
+
+                let assetRealChange = pos.direction === 'long' ? changePct : -changePct;
+                let mark = assetRealChange > 0 ? `<span class="up">📈 +${(assetRealChange*100).toFixed(2)}%</span>` : `<span class="down">📉 ${(assetRealChange*100).toFixed(2)}%</span>`;
+                let pnlClass = pos.unrealizedPnl >= 0 ? "up" : "down";
+                
+                logMsg += `<div style="margin-bottom:8px;">・${pos.name} (${pos.direction === 'long' ? '買' : '売'}): ${mark} → 損益: <span class="${pnlClass}">${pos.unrealizedPnl>=0?'+':''}${formatMoney(pos.unrealizedPnl)} ${currencyUnit}</span></div>`;
+
+                let closed = false;
+                if (pos.tp !== null && pos.unrealizedPnl >= pos.tp) {
+                    autoCloseMsg += window.closePosition(i, true, "利確");
+                    openPositions.splice(i, 1); closed = true;
+                } else if (!closed && pos.sl !== null && pos.unrealizedPnl <= -pos.sl) {
+                    autoCloseMsg += window.closePosition(i, true, "損切");
+                    openPositions.splice(i, 1);
+                }
+            }
+        }
+
+        if (autoCloseMsg !== "") logMsg += `<br><strong style="color:#ffcc00;">◆ 自動決済のお知らせ ◆</strong><br>` + autoCloseMsg;
+
+        logDiv.innerHTML = logMsg; logDiv.style.display = "block";
+        currentTime++; renderCalendar(); 
+        
+        let currentTotalEquity = getTotalEquity();
+        equityHistory.push(currentTotalEquity); timeLabels.push(`${currentTime}:00`); updateChart(); 
+        
+        if (currentTotalEquity <= 0) { funds = currentTotalEquity; endGame(false); return; }
+
+        if (currentTime >= 15) {
+            equityHistory[equityHistory.length - 1] = currentTotalEquity; updateChart();
+            showShopScreen(); return;
+        }
+
+        generateMarket(); renderMarket(); updateUI(); renderTradePanel();
+    }
+
+    function updateUI() {
+        document.getElementById('day-display').innerText = currentDay;
+        document.getElementById('time-display').innerText = `🕒 時刻: ${currentTime}:00`;
+        let total = getTotalEquity(); let avail = getAvailableFunds();
+        document.getElementById('funds-display').innerHTML = `
+            💰 評価額: ${formatMoney(total)} ${currencyUnit} <br>
+            <span style="font-size:0.8em; color:#00ff88; margin-left:25px;">(買付余力: ${formatMoney(avail)} ${currencyUnit})</span>
+        `;
+    }
+
+    // --- キャリアモード（ショップ画面） ---
+    function showShopScreen() {
+        document.getElementById('game-screen').classList.remove('active-screen');
+        document.getElementById('shop-screen').classList.add('active-screen');
+        document.getElementById('shop-day').innerText = currentDay;
+        document.getElementById('next-day-btn').innerText = currentDay + 1;
+
+        let totalEq = getTotalEquity();
+        let dailyProfit = totalEq - dayStartFunds;
+        let pnlClass = dailyProfit >= 0 ? "up" : "down";
+        
+        document.getElementById('daily-result').innerHTML = `
+            本日の損益: <span class="${pnlClass}">${dailyProfit>=0?'+':''}${formatMoney(dailyProfit)} ${currencyUnit}</span><br>
+            現在の総資産 (評価額): <strong>${formatMoney(totalEq)} ${currencyUnit}</strong><br>
+            <span style="font-size:0.8em; color:#aaa;">※以下での購入は「現金(${formatMoney(funds)} ${currencyUnit})」から引かれます。</span>
+        `;
+        renderShop();
+    }
+
+    function renderShop() {
+        const shopDiv = document.getElementById('shop-items-container');
+        shopDiv.innerHTML = "";
+
+        shopDiv.innerHTML += `<div class="shop-category">🕵️ 情報屋 (明日の相場の裏情報を買う)</div>`;
+        
+        let tipCost = Math.max(0.2 * multiplier, funds * 0.05); 
+        shopDiv.innerHTML += createShopItem("📈 極秘情報：明日の【鉄板銘柄】", "明日必ず上昇する銘柄の名前を1つ教えます。", tipCost, brokerTips.winner, `buyBrokerTip('winner', ${tipCost})`);
+        shopDiv.innerHTML += createShopItem("📉 極秘情報：明日の【罠(暴落)銘柄】", "明日フェイクニュースで暴落する銘柄の名前を教えます。", tipCost, brokerTips.trap, `buyBrokerTip('trap', ${tipCost})`);
+        shopDiv.innerHTML += createShopItem("🚨 極秘情報：明日の【指標結果】", "明日のカレンダーにある重要指標が上か下どちらに振れるか教えます。", tipCost * 1.5, brokerTips.macro, `buyBrokerTip('macro', ${tipCost * 1.5})`);
+
+        shopDiv.innerHTML += `<div class="shop-category">⚙️ 取引環境の永続アップグレード</div>`;
+        
+        let levCost = upgrades.maxLeverageLevel === 0 ? 2.0 * multiplier : (upgrades.maxLeverageLevel === 1 ? 5.0 * multiplier : null);
+        let levText = upgrades.maxLeverageLevel === 0 ? "上限 50倍 に引き上げ" : (upgrades.maxLeverageLevel === 1 ? "上限 100倍 に引き上げ" : "最大強化済み");
+        shopDiv.innerHTML += createShopItem("🏦 機関投資家アカウント (レバ上限UP)", levText, levCost, upgrades.maxLeverageLevel >= 2, `buyUpgrade('leverage', ${levCost})`);
+
+        let feeCost = upgrades.feeLevel === 0 ? 0.5 * multiplier : (upgrades.feeLevel === 1 ? 2.0 * multiplier : null);
+        let feeText = upgrades.feeLevel === 0 ? "手数料を 0.1% に半減" : (upgrades.feeLevel === 1 ? "手数料を 0% (無料) に！" : "最大強化済み");
+        shopDiv.innerHTML += createShopItem("✂️ 大口顧客専用ルート (手数料削減)", feeText, feeCost, upgrades.feeLevel >= 2, `buyUpgrade('fee', ${feeCost})`);
+    }
+
+    function createShopItem(title, desc, cost, isBoughtOrMax, onClickStr) {
+        let btnHtml = isBoughtOrMax ? `<button class="shop-btn" disabled>購入済み</button>` 
+            : `<button class="shop-btn" ${funds < cost ? 'disabled' : ''} onclick="${onClickStr}">購入 (${formatMoney(cost)}${currencyUnit})</button>`;
+        return `
+            <div class="shop-item">
+                <div class="shop-info"><h3>${title}</h3><p>${desc}</p></div>
+                <div>${btnHtml}</div>
+            </div>
+        `;
+    }
+
+    window.buyBrokerTip = function(type, cost) {
+        if (funds < cost) return;
+        funds -= cost;
+        brokerTips[type] = true;
+        document.getElementById('daily-result').innerHTML = `
+            本日の損益: <span class="${(getTotalEquity() - dayStartFunds)>=0?'up':'down'}">${(getTotalEquity() - dayStartFunds)>=0?'+':''}${formatMoney(getTotalEquity() - dayStartFunds)} ${currencyUnit}</span><br>
+            現在の総資産 (評価額): <strong>${formatMoney(getTotalEquity())} ${currencyUnit}</strong><br>
+            <span style="font-size:0.8em; color:#aaa;">※以下での購入は「現金(${formatMoney(funds)} ${currencyUnit})」から引かれます。</span>
+        `;
+        renderShop();
+    };
+
+    window.buyUpgrade = function(type, cost) {
+        if (funds < cost) return;
+        funds -= cost;
+        if (type === 'leverage') upgrades.maxLeverageLevel++;
+        if (type === 'fee') upgrades.feeLevel++;
+        document.getElementById('daily-result').innerHTML = `
+            本日の損益: <span class="${(getTotalEquity() - dayStartFunds)>=0?'up':'down'}">${(getTotalEquity() - dayStartFunds)>=0?'+':''}${formatMoney(getTotalEquity() - dayStartFunds)} ${currencyUnit}</span><br>
+            現在の総資産 (評価額): <strong>${formatMoney(getTotalEquity())} ${currencyUnit}</strong><br>
+            <span style="font-size:0.8em; color:#aaa;">※以下での購入は「現金(${formatMoney(funds)} ${currencyUnit})」から引かれます。</span>
+        `;
+        renderShop();
+    };
+
+    function startNextDay() { startNewDay(false); }
+
+    window.saveAndGoHome = function() {
+        saveGame();
+        location.reload();
+    };
+
+    window.askRetire = function() {
+        document.getElementById('retire-confirm-overlay').style.display = 'flex';
+    };
+
+    window.cancelRetire = function() {
+        document.getElementById('retire-confirm-overlay').style.display = 'none';
+    };
+
+    window.executeRetire = function() {
+        document.getElementById('retire-confirm-overlay').style.display = 'none';
+        endGame(true); 
+    };
+
+    function endGame(isRetire = false) {
+        document.getElementById('game-screen').classList.remove('active-screen');
+        document.getElementById('shop-screen').classList.remove('active-screen');
+        document.getElementById('end-screen').classList.add('active-screen');
+        localStorage.removeItem(SAVE_KEY);
+
+        let totalEq = getTotalEquity();
+        let profit = totalEq - startFunds;
+
+        let html = `最終資産 (評価額): <strong style="font-size:1.5em;">${formatMoney(totalEq)} ${currencyUnit}</strong> (生存日数: ${currentDay}日)<br><br>`;
+
+        if (isRetire) {
+            document.getElementById('end-title').innerText = "🏁 トレード引退 (ゲームクリア)";
+            document.getElementById('end-title').style.color = "#00ff88";
+            
+            html += `<span class="up">🚶 トレードの世界から身を引きました。お疲れ様でした！</span><br><br>`;
+            if (profit > 0) {
+                html += `🎊 総利益: <span class="up">+${formatMoney(profit)} ${currencyUnit}</span><br>見事な手腕です。悠々自適な生活が待っています。`;
+            } else if (profit < 0) {
+                html += `💸 総損失: <span class="down">${formatMoney(profit)} ${currencyUnit}</span><br>痛手は負いましたが、致命傷になる前に退くのも勇気です。`;
+            } else {
+                html += `トントンで終了しました。堅実な人生が一番です。`;
+            }
+        } else {
+            document.getElementById('end-title').innerText = "💀 破産 (ゲームオーバー)";
+            document.getElementById('end-title').style.color = "#ff4444";
+            
+            html += `<span class="down">💀 資金が底を尽きました（強制退場）。ゲームオーバー！</span><br>`;
+            if (funds < 0) {
+                html += `<br><span class="down" style="font-size: 1.3em; background-color: #330000; padding: 10px; border-radius: 5px; display: inline-block;">⚠️ 借金（追証）: <strong>${formatMoney(Math.abs(funds))} ${currencyUnit}</strong></span><br><br>恐ろしい相場に飲まれましたね...`;
+            }
+        }
+        document.getElementById('final-results').innerHTML = html;
+    }
+</script>
+</body>
+</html>
